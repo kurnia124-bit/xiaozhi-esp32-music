@@ -1,0 +1,95 @@
+name: Build XiaoZhi Music (Tiara Pinout v2)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-tiara:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Generate Tiara pinout config header
+        shell: bash
+        run: |
+          mkdir -p main/boards/tiara-esp32s3
+          cat <<'EOF' > main/boards/tiara-esp32s3/config.h
+          #pragma once
+
+          // Display ST7735 (1.8 inch, 128x160, no 180 deg rotation)
+          #define TIARA_LCD_CS_GPIO        GPIO_NUM_41
+          #define TIARA_LCD_RST_GPIO       GPIO_NUM_45
+          #define TIARA_LCD_DC_GPIO        GPIO_NUM_40
+          #define TIARA_LCD_MOSI_GPIO      GPIO_NUM_47
+          #define TIARA_LCD_CLK_GPIO       GPIO_NUM_21
+          #define TIARA_LCD_BL_GPIO        GPIO_NUM_42
+          #define TIARA_LCD_WIDTH          128
+          #define TIARA_LCD_HEIGHT         160
+          #define TIARA_LCD_ROTATE_180     0
+
+          // Mic INMP441 (I2S RX)
+          #define TIARA_MIC_I2S_WS_GPIO    GPIO_NUM_4
+          #define TIARA_MIC_I2S_SCK_GPIO   GPIO_NUM_5
+          #define TIARA_MIC_I2S_SD_GPIO    GPIO_NUM_6
+
+          // Amp MAX98357A (I2S TX)
+          #define TIARA_SPK_I2S_DIN_GPIO   GPIO_NUM_7
+          #define TIARA_SPK_I2S_BCLK_GPIO  GPIO_NUM_15
+          #define TIARA_SPK_I2S_LRC_GPIO   GPIO_NUM_16
+
+          // Buttons (active LOW to GND)
+          #define TIARA_BTN_BOOT_GPIO      GPIO_NUM_0
+          #define TIARA_BTN_VOL_UP_GPIO    GPIO_NUM_10
+          #define TIARA_BTN_VOL_DOWN_GPIO  GPIO_NUM_11
+          #define TIARA_BTN_SLEEP_GPIO     GPIO_NUM_13
+
+          // D-pad (Up & Down only)
+          #define TIARA_DPAD_UP_GPIO       GPIO_NUM_8
+          #define TIARA_DPAD_DOWN_GPIO     GPIO_NUM_9
+
+          // Action buttons (former Left & Right)
+          #define TIARA_BTN_AKSI_1_GPIO    GPIO_NUM_14
+          #define TIARA_BTN_AKSI_2_GPIO    GPIO_NUM_17
+
+          // Battery voltage divider (2x 100k -> midpoint GPIO 1)
+          #define TIARA_BAT_ADC_GPIO       GPIO_NUM_1
+          EOF
+
+      - name: Append ESP32-S3 N16R8 defaults if present
+        shell: bash
+        run: |
+          if [ -f sdkconfig.defaults.esp32s3 ]; then
+            cp sdkconfig.defaults.esp32s3 sdkconfig.defaults
+          fi
+
+      - name: Setup ESP-IDF
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4
+          target: esp32s3
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          idf.py set-target esp32s3
+          idf.py build
+
+      - name: Collect binaries
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp build/bootloader/bootloader.bin dist/ 2>/dev/null || true
+          cp build/partition_table/partition-table.bin dist/ 2>/dev/null || true
+          cp build/*.bin dist/ 2>/dev/null || true
+          cp build/flasher_args.json dist/ 2>/dev/null || true
+
+      - name: Upload Tiara firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiaozhi-music-tiara-v2-esp32s3
+          path: dist/
+          retention-days: 14
